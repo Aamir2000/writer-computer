@@ -76,7 +76,7 @@ jobs:
             vp exec tauri build --bundles nsis,msi
           } else {
             Write-Host "TAURI_SIGNING_PRIVATE_KEY not configured; building unsigned Windows installers..."
-            vp exec tauri build --bundles nsis,msi --config '{"bundle":{"createUpdaterArtifacts":false}}'
+            vp exec tauri build --bundles nsis,msi --config src-tauri/tauri.unsigned.conf.json
           }
 
       - name: Generate Windows updater manifest

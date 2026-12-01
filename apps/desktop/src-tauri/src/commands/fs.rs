@@ -951,7 +951,7 @@ mod tests {
         fs::write(&path, "old").unwrap();
 
         let result = write_file_impl(&path.to_string_lossy(), "new content").unwrap();
-        assert_eq!(result.path, path.to_string_lossy().to_string());
+        assert_eq!(result.path, path_to_wire(&path));
 
         let content = fs::read_to_string(&path).unwrap();
         assert_eq!(content, "new content");

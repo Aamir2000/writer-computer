@@ -5,7 +5,7 @@ export default defineConfig({
     "*": "vp check --fix",
   },
   fmt: {
-    ignorePatterns: ["apps/website/src/routeTree.gen.ts", ".wrangler/**"],
+    ignorePatterns: ["apps/website/src/routeTree.gen.ts", ".wrangler/**", "CLAUDE.md"],
   },
   lint: {
     ignorePatterns: ["apps/website/src/routeTree.gen.ts", ".wrangler/**"],

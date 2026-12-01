@@ -6,7 +6,7 @@
   - Normalize Win32 verbatim paths (`\\?\`, `\\?\UNC\`), drive roots (`C:/`), UNC shares (`//server/share`), and path separators consistently across the Rust backend, file watcher, fuzzy search, session persistence, native file/folder dialogs, and React stores.
   - Fix Windows launch dispatch (`Writer.exe`), local image rendering over WebView2 `http://asset.localhost` CSP, CRLF (`\r\n`) frontmatter and heading extraction, case-only file renames, transient Windows file-lock retries during atomic saves, `explorer.exe /select` quoting, and relative path resolution in single-instance launches.
   - Add a Windows window configuration (`tauri.windows.conf.json`) with native decorations and opaque rendering, native title bar updates, an idiomatic Windows menu bar (`File`, `Edit`, `Window`, `Help`), platform-aware chrome insets and `Ctrl+` shortcut badges, and `AltGr` (`Ctrl+Alt`) shortcut guards.
-  - Configure per-user NSIS (`.exe`) and MSI (`.msi`) Windows x64 installers with WebView2 bootstrapper handling, passive Windows auto-updater support, a multi-platform updater manifest script, a `windows-latest` GitHub Actions build workflow, and Windows build/release documentation (`docs/windows.md`).
+  - Configure per-user NSIS (`.exe`) and MSI (`.msi`) Windows x64 installers with WebView2 bootstrapper handling, passive Windows auto-updater support, a multi-platform updater manifest script, a `windows-latest` GitHub Actions build workflow (`tauri.unsigned.conf.json`, `.gitattributes` LF enforcement), and Windows build/release documentation (`docs/windows.md`).
 
 ## 2026-10-28
 

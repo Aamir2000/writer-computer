@@ -48,7 +48,7 @@ If `TAURI_SIGNING_PRIVATE_KEY` is not set, disable updater artifact signing for 
 
 ```powershell
 Push-Location apps/desktop
-vp exec tauri build --bundles nsis,msi --config '{"bundle":{"createUpdaterArtifacts":false}}'
+vp exec tauri build --bundles nsis,msi --config src-tauri/tauri.unsigned.conf.json
 Pop-Location
 ```
 
