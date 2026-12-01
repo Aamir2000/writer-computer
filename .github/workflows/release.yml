@@ -24,9 +24,9 @@ permissions:
 
 jobs:
   build-macos:
-    name: Build macOS (Apple Silicon)
+    name: Build macOS (Universal)
     if: github.repository != 'joelbqz/writer-computer'
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -38,6 +38,8 @@ jobs:
 
       - name: Setup Rust toolchain
         uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
 
       - name: Cache Rust build artifacts
         uses: Swatinem/rust-cache@v2
@@ -47,7 +49,7 @@ jobs:
       - name: Install dependencies
         run: vp install --frozen-lockfile
 
-      - name: Build macOS bundle (.dmg)
+      - name: Build macOS universal bundle (.dmg)
         working-directory: apps/desktop
         env:
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
@@ -62,11 +64,11 @@ jobs:
           WRITER_POSTHOG_HOST: ${{ secrets.WRITER_POSTHOG_HOST }}
         run: |
           if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then
-            echo "Building macOS bundle with signed updater artifacts..."
-            vp exec tauri build --bundles app,dmg
+            echo "Building macOS universal bundle with signed updater artifacts..."
+            vp exec tauri build --target universal-apple-darwin --bundles app,dmg
           else
-            echo "TAURI_SIGNING_PRIVATE_KEY not set; building unsigned macOS .dmg..."
-            vp exec tauri build --bundles app,dmg --config src-tauri/tauri.unsigned.conf.json
+            echo "TAURI_SIGNING_PRIVATE_KEY not set; building unsigned macOS universal .dmg..."
+            vp exec tauri build --target universal-apple-darwin --bundles app,dmg --config src-tauri/tauri.unsigned.conf.json
           fi
 
       - name: Upload macOS release assets
@@ -74,9 +76,9 @@ jobs:
         with:
           name: release-macos
           path: |
-            apps/desktop/src-tauri/target/release/bundle/dmg/*.dmg
-            apps/desktop/src-tauri/target/release/bundle/macos/*.app.tar.gz
-            apps/desktop/src-tauri/target/release/bundle/macos/*.app.tar.gz.sig
+            apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
+            apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle/macos/*.app.tar.gz
+            apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle/macos/*.app.tar.gz.sig
           if-no-files-found: error
 
   build-windows:
@@ -188,6 +190,10 @@ jobs:
                 pub_date: new Date().toISOString().replace(/\.\d{3}Z$/, "Z"),
                 platforms: {
                   "darwin-aarch64": {
+                    signature: fs.readFileSync(process.argv[4], "utf8").trim(),
+                    url: `https://github.com/${process.argv[3]}/releases/download/${process.argv[2]}/${path.basename(process.argv[5])}`,
+                  },
+                  "darwin-x86_64": {
                     signature: fs.readFileSync(process.argv[4], "utf8").trim(),
                     url: `https://github.com/${process.argv[3]}/releases/download/${process.argv[2]}/${path.basename(process.argv[5])}`,
                   },

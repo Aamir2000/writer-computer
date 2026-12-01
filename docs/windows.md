@@ -102,7 +102,7 @@ The Windows updater runs in `passive` install mode (`plugins.updater.windows.ins
 
 ## GitHub Actions CI & Releases
 
-Two workflows use GitHub's standard free runners (`macos-latest`, `windows-latest`, `ubuntu-latest`) with Vite+ and Cargo caching:
+Two workflows use GitHub's standard free runners (`macos-15-intel`, `windows-latest`, `ubuntu-latest`) with Vite+ and Cargo caching:
 
 1. **`.github/workflows/windows-build.yml`** (CI validation on PRs, pushes to `master`, and manual dispatch):
    - Sets up Vite+ (`voidzero-dev/setup-vp@v1`) and Rust stable (`rustfmt`, `clippy`).
@@ -110,7 +110,7 @@ Two workflows use GitHub's standard free runners (`macos-latest`, `windows-lates
    - Runs `cargo fmt --check`, `cargo clippy --all-targets`, and `cargo test`.
    - Builds NSIS (`.exe`) and MSI (`.msi`) installers and uploads them as the `writer-windows-x64` workflow artifact.
 2. **`.github/workflows/release.yml`** (cross-platform macOS + Windows releases on `v*` tag pushes or manual `workflow_dispatch`):
-   - Runs `build-macos` (`macos-latest` → `Writer_<version>_aarch64.dmg`) and `build-windows` (`windows-latest` → `Writer_<version>_x64-setup.exe` + `Writer_<version>_x64_en-US.msi`) in parallel.
+   - Runs `build-macos` (`macos-15-intel` → `Writer_<version>_universal.dmg`, Apple Silicon + Intel) and `build-windows` (`windows-latest` → `Writer_<version>_x64-setup.exe` + `Writer_<version>_x64_en-US.msi`) in parallel.
    - Runs `publish-release` (`ubuntu-latest`) to merge signed updater manifests into `latest.json` (when `TAURI_SIGNING_PRIVATE_KEY` is configured) and create or update the GitHub Release with all macOS and Windows assets.
    - Guarded so it never runs on `joelbqz/writer-computer` unless explicitly enabled there.
 
