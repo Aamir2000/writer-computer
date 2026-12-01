@@ -6,6 +6,7 @@ import {
   type SettingDef,
   type ThemeMode,
 } from "./settings-schema";
+import { isMacPlatform } from "./platform";
 
 export type ThemePreference = "system" | "light" | "dark";
 
@@ -31,6 +32,12 @@ function resolveMode(preference: ThemePreference): ThemeMode {
  *  than as a 1:1 cssVar binding. */
 const DERIVED_PRIMARIES: Partial<Record<PrimarySuffix, (v: unknown) => [string, string]>> = {
   translucent: (v) => {
+    // Only macOS uses a transparent window backed by native `hudWindow`
+    // vibrancy. On Windows and Linux the window is opaque, so keep the page
+    // background solid to avoid dark/muddy blending against the webview clear color.
+    if (!isMacPlatform()) {
+      return ["--bg-opacity", "1"];
+    }
     const t = clamp(Number(v) || 0, 0, 100);
     return ["--bg-opacity", String(1 - (t / 100) * 0.95)];
   },

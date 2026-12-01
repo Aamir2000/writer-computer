@@ -2,7 +2,7 @@ import { create } from "zustand";
 import type { DirEntry } from "@/types/fs";
 import type { RestoreWorkspaceResponse } from "@/lib/tauri";
 import * as tauri from "@/lib/tauri";
-import { getParentDir } from "@/lib/paths";
+import { ensureTrailingSlash, getParentDir } from "@/lib/paths";
 import { getPreference, setPreference } from "@/lib/preferences";
 import { saveSession, loadSession } from "@/lib/session";
 import { getEditorSessionSnapshot, useEditorStore } from "@/stores/editor-store";
@@ -53,7 +53,7 @@ function pinnedFilesPreferenceKey(root: string) {
 
 function normalizePinnedFiles(root: string, paths: unknown): string[] {
   if (!Array.isArray(paths)) return [];
-  const rootPrefix = `${root}/`;
+  const rootPrefix = ensureTrailingSlash(root);
   const seen = new Set<string>();
   const result: string[] = [];
   for (const path of paths) {
@@ -306,7 +306,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
 
   rewriteExpandedDir: (oldPath: string, newPath: string) => {
     set((state) => {
-      const dirPrefix = `${oldPath}/`;
+      const dirPrefix = ensureTrailingSlash(oldPath);
       const next = new Set<string>();
       let changed = false;
 
@@ -348,7 +348,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
 
   togglePinnedFile: (path: string) => {
     const root = get().root;
-    if (!root || !path.startsWith(`${root}/`)) return;
+    if (!root || !path.startsWith(ensureTrailingSlash(root))) return;
 
     let next: string[] = [];
     set((state) => {
@@ -378,7 +378,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     const root = get().root;
     if (!root) return;
 
-    const prefixWithSlash = `${prefix}/`;
+    const prefixWithSlash = ensureTrailingSlash(prefix);
     let next: string[] | null = null;
     set((state) => {
       const filtered = state.pinnedFiles.filter(
@@ -395,7 +395,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     const root = get().root;
     if (!root) return;
 
-    const oldPrefix = `${oldPath}/`;
+    const oldPrefix = ensureTrailingSlash(oldPath);
     let next: string[] | null = null;
     set((state) => {
       let changed = false;

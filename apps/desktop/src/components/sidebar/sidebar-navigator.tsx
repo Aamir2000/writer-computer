@@ -21,7 +21,7 @@ import {
   useRecentSidebarFiles,
 } from "@/hooks/use-sidebar-files";
 import * as tauri from "@/lib/tauri";
-import { getFileStem, getParentDir, getRelativePath } from "@/lib/paths";
+import { getFileStem, getParentDir, getRelativePath, joinPath } from "@/lib/paths";
 import { duplicateFile } from "./duplicate-file";
 import { useMoveEntry } from "./use-move-entry";
 import { FileTree } from "./file-tree";
@@ -93,7 +93,7 @@ export function SidebarNavigator({
 
         const ext = getExtension(entry.name);
         const parent = getParentDir(entry.path);
-        const newPath = `${parent}/${trimmed}${ext}`;
+        const newPath = joinPath(parent, `${trimmed}${ext}`);
         if (newPath === entry.path) return;
 
         try {

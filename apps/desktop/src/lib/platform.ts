@@ -8,3 +8,12 @@ export function detectPlatform(): Platform {
   if (/Win/i.test(ua)) return "windows";
   return "linux";
 }
+
+export function isMacPlatform(platform: Platform = detectPlatform()): boolean {
+  return platform === "macos";
+}
+
+/** Format a primary-modifier shortcut label (`⌘N` on macOS, `Ctrl+N` on Windows/Linux). */
+export function formatModShortcut(key: string, platform: Platform = detectPlatform()): string {
+  return isMacPlatform(platform) ? `⌘${key}` : `Ctrl+${key}`;
+}

@@ -8,6 +8,7 @@ import { WelcomeScreen } from "./welcome";
 import { useSidebar } from "@/hooks/use-sidebar";
 import { useWorkspaceChromeMode, useWorkspaceRoot } from "@/hooks/use-workspace";
 import { resolveAppView } from "@/lib/app-view";
+import { isMacPlatform } from "@/lib/platform";
 
 function clampSidebarWidth(width: number, maxSidebarWidth: number) {
   return Math.max(220, Math.min(maxSidebarWidth, Math.round(width)));
@@ -34,7 +35,9 @@ function WorkspaceLayout({ showWelcome }: { showWelcome: boolean }) {
     clampSidebarWidth(sidebarWidth, maxSidebarWidth),
   );
   const draftSidebarWidthRef = useRef(draftSidebarWidth);
-  const tabChromeLeft = isSidebarCollapsed ? 132 : draftSidebarWidth + 12;
+  const isMac = isMacPlatform();
+  const chromeLeftInset = isMac ? 92 : 12;
+  const tabChromeLeft = isSidebarCollapsed ? (isMac ? 132 : 52) : draftSidebarWidth + 12;
 
   const setClampedSidebarWidth = useCallback(
     (nextWidth: number) => {
@@ -127,7 +130,7 @@ function WorkspaceLayout({ showWelcome }: { showWelcome: boolean }) {
         className="pointer-events-none absolute left-0 top-0 z-50 flex items-center"
         style={{
           height: "calc(var(--chrome-control-height) + var(--chrome-control-padding) * 2)",
-          padding: "var(--chrome-control-padding) 12px var(--chrome-control-padding) 92px",
+          padding: `var(--chrome-control-padding) 12px var(--chrome-control-padding) ${chromeLeftInset}px`,
         }}
       >
         <SidebarToggleButton />

@@ -1,4 +1,5 @@
 use crate::error::AppError;
+use crate::paths::{is_md_extension, normalize_fs_path, path_to_wire};
 use crate::state::{self, AppState, IndexedFile};
 use ignore::WalkBuilder;
 use parking_lot::Mutex;
@@ -109,7 +110,11 @@ fn fuzzy_search_from(
             let char_start = haystack[..byte_start].chars().count();
             let char_len = needle.chars().count();
 
-            let filename_start_bytes = file.relative_path.rfind('/').map(|i| i + 1).unwrap_or(0);
+            let filename_start_bytes = file
+                .relative_path
+                .rfind(['/', '\\'])
+                .map(|i| i + 1)
+                .unwrap_or(0);
             let in_filename = byte_start >= filename_start_bytes;
 
             // Higher score ranks first. Matches inside the filename beat matches
@@ -128,7 +133,7 @@ fn fuzzy_search_from(
                 .collect();
 
             Some(SearchResult {
-                path: file.path.to_string_lossy().to_string(),
+                path: path_to_wire(&file.path),
                 filename: file.name.clone(),
                 relative_path: file.relative_path.clone(),
                 score,
@@ -190,17 +195,12 @@ pub fn index_workspace_impl(
                     }
                     return ignore::WalkState::Continue;
                 }
-                if entry.file_type().is_some_and(|ft| ft.is_file())
-                    && entry.path().extension().and_then(|e| e.to_str()) == Some("md")
+                if entry.file_type().is_some_and(|ft| ft.is_file()) && is_md_extension(entry.path())
                 {
-                    let rel = entry
-                        .path()
-                        .strip_prefix(&root)
-                        .unwrap_or(entry.path())
-                        .to_string_lossy()
-                        .to_string();
+                    let entry_path = normalize_fs_path(entry.path());
+                    let rel = path_to_wire(entry_path.strip_prefix(&root).unwrap_or(&entry_path));
                     results.lock().push(IndexedFile {
-                        path: entry.path().to_path_buf(),
+                        path: entry_path,
                         relative_path: rel,
                         name: entry.file_name().to_string_lossy().to_string(),
                         modified_at: crate::commands::fs::modified_time(entry.path()),
@@ -287,8 +287,7 @@ pub async fn find_file_by_name(
     file_name: String,
 ) -> Result<Option<String>, AppError> {
     tauri::async_runtime::spawn_blocking(move || {
-        Ok(find_file_by_name_impl(Path::new(&root), &file_name)
-            .map(|path| path.to_string_lossy().to_string()))
+        Ok(find_file_by_name_impl(Path::new(&root), &file_name).map(|path| path_to_wire(&path)))
     })
     .await
     .map_err(|e| AppError::Io(e.to_string()))?

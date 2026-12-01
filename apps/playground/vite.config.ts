@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 
@@ -8,8 +9,8 @@ export default defineConfig({
   plugins: [react()],
   resolve: {
     alias: {
-      "@": new URL("../desktop/src", import.meta.url).pathname,
-      "@shared": new URL("../desktop/shared", import.meta.url).pathname,
+      "@": fileURLToPath(new URL("../desktop/src", import.meta.url)),
+      "@shared": fileURLToPath(new URL("../desktop/shared", import.meta.url)),
     },
   },
   server: { port: 1430, strictPort: true },

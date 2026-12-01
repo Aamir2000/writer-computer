@@ -2,6 +2,7 @@
 
 ## In Progress
 
+- Port Writer Computer to Windows x64: [`SPECs/windows-port-spec.md`](SPECs/windows-port-spec.md) — implementation, unit tests, cross-target Windows Rust check, NSIS/MSI installer config, updater manifest tooling, GitHub Actions `windows-latest` workflow, and `docs/windows.md` complete; remaining step: run the `windows-build.yml` CI workflow on a fork/Windows machine and complete the live Windows runtime verification checklist in `docs/windows.md`.
 - Reveal-in-sidebar + residual external-watcher misses: [`SPECs/reveal-in-sidebar-and-external-watcher-spec.md`](SPECs/reveal-in-sidebar-and-external-watcher-spec.md) — keep the explicit tab-context-menu "Reveal in sidebar" action working, leave ordinary file opens from expanding the Everything tree, and characterize the remaining external-file-watcher miss cases through a logging + manual-repro pass before patching further.
 
 ## Done

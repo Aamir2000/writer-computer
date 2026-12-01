@@ -34,9 +34,9 @@ fn load_family_names() -> Vec<String> {
 fn normalize_family_names(families: impl IntoIterator<Item = String>) -> Vec<String> {
     let mut families: Vec<String> = families
         .into_iter()
-        // Leading-dot families are macOS-internal and do not belong in the
-        // user-facing select.
-        .filter(|name| !name.starts_with('.'))
+        // Leading-dot families are macOS-internal and leading-`@` families are
+        // Windows vertical CJK variants; neither belongs in the user-facing select.
+        .filter(|name| !name.starts_with('.') && !name.starts_with('@'))
         .collect();
     families.sort_by(|left, right| (left.to_lowercase(), left).cmp(&(right.to_lowercase(), right)));
     families.dedup();
@@ -53,6 +53,7 @@ mod tests {
             normalize_family_names([
                 "Menlo".into(),
                 ".SF NS".into(),
+                "@Yu Gothic".into(),
                 "Arial".into(),
                 "menlo".into(),
                 "Menlo".into(),

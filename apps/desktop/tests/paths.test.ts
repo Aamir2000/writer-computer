@@ -1,15 +1,21 @@
 import { describe, expect, test } from "vite-plus/test";
 import {
+  ensureTrailingSlash,
   formatMarkdownDestination,
   getFileExtension,
   getFileName,
   getFileStem,
+  getParentDir,
   getRelativePath,
+  isAbsolutePath,
+  joinPath,
   normalizeLocalMarkdownDestination,
   normalizeMarkdownDestination,
   normalizePath,
+  resolveImagePath,
   resolveLinkTarget,
 } from "../src/lib/paths";
+import { formatModShortcut, isMacPlatform } from "../src/lib/platform";
 
 describe("getFileExtension", () => {
   test("returns extension for normal files", async () => {
@@ -353,5 +359,60 @@ describe("resolveLinkTarget", () => {
         path: "/vault/docs/guide",
       });
     });
+  });
+});
+
+describe("Windows drive roots and UNC paths", () => {
+  test("normalizes UNC paths and clamps parent traversal at share root", () => {
+    expect(normalizePath("\\\\server\\share\\docs\\a\\..\\b.md")).toBe("//server/share/docs/b.md");
+    expect(normalizePath("\\\\server\\share\\..\\..\\secret.md")).toBe("//server/share/secret.md");
+    expect(normalizePath("C:\\a\\..\\..\\root.md")).toBe("C:/root.md");
+  });
+
+  test("preserves drive root and UNC share root in getParentDir", () => {
+    expect(getParentDir("C:/note.md")).toBe("C:/");
+    expect(getParentDir("C:\\note.md")).toBe("C:/");
+    expect(getParentDir("C:/")).toBe("C:/");
+    expect(getParentDir("C:/vault/sub/note.md")).toBe("C:/vault/sub");
+    expect(getParentDir("//server/share/note.md")).toBe("//server/share");
+    expect(getParentDir("//server/share")).toBe("//server/share");
+    expect(getParentDir("\\\\server\\share\\docs\\note.md")).toBe("//server/share/docs");
+  });
+
+  test("joins paths without duplicating slashes at drive roots", () => {
+    expect(joinPath("C:/", "note.md")).toBe("C:/note.md");
+    expect(joinPath("C:/vault", "docs", "note.md")).toBe("C:/vault/docs/note.md");
+    expect(joinPath("//server/share", "note.md")).toBe("//server/share/note.md");
+    expect(ensureTrailingSlash("C:/")).toBe("C:/");
+    expect(ensureTrailingSlash("C:/vault")).toBe("C:/vault/");
+  });
+
+  test("recognizes Windows drive and UNC absolute paths", () => {
+    expect(isAbsolutePath("C:/vault/img.png")).toBe(true);
+    expect(isAbsolutePath("C:\\vault\\img.png")).toBe(true);
+    expect(isAbsolutePath("//server/share/img.png")).toBe(true);
+    expect(isAbsolutePath("\\\\server\\share\\img.png")).toBe(true);
+    expect(isAbsolutePath("assets/img.png")).toBe(false);
+    expect(resolveImagePath("C:\\images\\pic.png", "C:/vault")).toBe("C:/images/pic.png");
+    expect(resolveImagePath("pic.png", "C:/")).toBe("C:/pic.png");
+  });
+
+  test("resolves relative paths inside Windows drive root and UNC workspace", async () => {
+    expect(getRelativePath("C:/note.md", "C:/")).toBe("note.md");
+    expect(getRelativePath("//server/share/docs/note.md", "//server/share")).toBe("docs/note.md");
+    expect(
+      await resolveLinkTarget("./other.md", "//server/share/docs/start.md", "//server/share"),
+    ).toEqual({
+      kind: "internal",
+      path: "//server/share/docs/other.md",
+    });
+  });
+
+  test("formats modifier shortcuts per platform", () => {
+    expect(isMacPlatform("macos")).toBe(true);
+    expect(isMacPlatform("windows")).toBe(false);
+    expect(formatModShortcut("N", "macos")).toBe("⌘N");
+    expect(formatModShortcut("N", "windows")).toBe("Ctrl+N");
+    expect(formatModShortcut("O", "linux")).toBe("Ctrl+O");
   });
 });

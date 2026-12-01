@@ -1,11 +1,11 @@
 # Writer Computer
 
-Writer Computer is a free and open-source markdown editor for macOS. It is about a
+Writer Computer is a free and open-source markdown editor for macOS and Windows. It is about a
 6 MB download (under 10 MB installed), starts faster than Apple Notes and
 Obsidian, and opens very large workspaces instantly. It is made for people who
 keep their writing in plain-text folders, such as Obsidian vaults, docs repos and
 personal wikis: open a folder and edit its files in place, and they stay ordinary
-markdown on your disk. Download it for macOS from
+markdown on your disk. Download it from
 [writer.computer](https://writer.computer).
 
 ![Writer Computer](./assets/screenshot.png)
@@ -56,4 +56,4 @@ the three independent ways to keep it off.
 
 ## Releases
 
-macOS releases are cut locally with `scripts/distribute.sh`. See `docs/releasing.md` for the signed, notarized release workflow and updater publishing details.
+macOS releases are cut locally with `scripts/distribute.sh` (see `docs/releasing.md`). Windows x64 NSIS (`.exe`) and MSI (`.msi`) installers are built via GitHub Actions (`.github/workflows/windows-build.yml`) or locally on Windows — see `docs/windows.md` for details.

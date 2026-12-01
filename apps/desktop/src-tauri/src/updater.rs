@@ -257,8 +257,17 @@ pub fn start_install(app: AppHandle) {
 
     tauri::async_runtime::spawn(async move {
         let version = update.version.clone();
+        let app_before_exit = app.clone();
         let result = update
-            .download_and_install(|_chunk, _total| {}, || {})
+            .download_and_install(
+                |_chunk, _total| {},
+                move || {
+                    // On Windows the NSIS/MSI updater exits the process inside
+                    // `download_and_install` right after this callback fires, so
+                    // clear the dismissed version before exit.
+                    manager(&app_before_exit).write_dismissed_version(None);
+                },
+            )
             .await;
 
         match result {

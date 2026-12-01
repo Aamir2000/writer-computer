@@ -1,5 +1,9 @@
 use crate::error::AppError;
 use crate::ignore::WorkspaceIgnore;
+use crate::paths::{
+    atomic_write, canonicalize_clean, is_case_only_rename, is_md_extension, normalize_fs_path,
+    path_to_wire, rename_with_retry,
+};
 use crate::state::{AppState, WorkspaceState};
 use serde::{Deserialize, Serialize};
 use std::fs::{self, OpenOptions};
@@ -171,7 +175,7 @@ fn classify_directory_content(
             continue;
         };
         if file_type.is_file() {
-            if entry_path.extension().and_then(|e| e.to_str()) == Some("md") {
+            if is_md_extension(&entry_path) {
                 return Ok(DirectoryContent::Markdown);
             }
             content = DirectoryContent::Other;
@@ -282,7 +286,7 @@ pub fn read_directory_impl(
             if directory_is_sidebar_visible(&entry_path, state)? {
                 dirs.push(DirEntry {
                     name,
-                    path: entry_path.to_string_lossy().to_string(),
+                    path: path_to_wire(&entry_path),
                     is_dir: true,
                     is_markdown: false,
                     modified_at: modified_time(&entry_path),
@@ -291,12 +295,12 @@ pub fn read_directory_impl(
                 });
             }
         } else if file_type.is_file() {
-            let is_markdown = entry_path.extension().and_then(|e| e.to_str()) == Some("md");
+            let is_markdown = is_md_extension(&entry_path);
             if is_markdown {
                 let title = extract_title(&entry_path);
                 files.push(DirEntry {
                     name,
-                    path: entry_path.to_string_lossy().to_string(),
+                    path: path_to_wire(&entry_path),
                     is_dir: false,
                     is_markdown: true,
                     modified_at: modified_time(&entry_path),
@@ -333,7 +337,7 @@ pub fn read_file_impl(path: &str) -> Result<FileContent, AppError> {
     }
     let content = fs::read_to_string(&file_path)?;
     Ok(FileContent {
-        path: path.to_string(),
+        path: path_to_wire(&file_path),
         content,
         modified_at: modified_time(&file_path),
     })
@@ -347,16 +351,12 @@ pub async fn read_file(path: String) -> Result<FileContent, AppError> {
 pub fn write_file_impl(path: &str, content: &str) -> Result<WriteResult, AppError> {
     let file_path = PathBuf::from(path);
 
-    // Atomic write: write to temp file, then rename
-    let dir = file_path
-        .parent()
-        .ok_or_else(|| AppError::Io("No parent directory".into()))?;
-    let temp_path = dir.join(format!(".~{}", uuid::Uuid::new_v4()));
-    fs::write(&temp_path, content)?;
-    fs::rename(&temp_path, &file_path)?;
+    // Atomic write: write to temp file, then rename (with Windows transient
+    // lock retries and guaranteed temp-file cleanup on failure).
+    atomic_write(&file_path, content)?;
 
     Ok(WriteResult {
-        path: path.to_string(),
+        path: path_to_wire(&file_path),
         modified_at: modified_time(&file_path),
     })
 }
@@ -374,9 +374,9 @@ pub async fn write_file(
     // still sees a genuine file-changed event.
     let state = app.state::<AppState>().get_or_create(webview.label());
     let label = webview.label().to_string();
-    crate::watcher::record_write(&state, &PathBuf::from(&path));
+    let write_path = normalize_fs_path(Path::new(&path));
+    crate::watcher::record_write(&state, &write_path);
 
-    let write_path = PathBuf::from(&path);
     let result = blocking(move || write_file_impl(&path, &content)).await?;
     state.update_index_modified_at(&write_path, result.modified_at);
     let _ = app.emit_to(label, "sidebar:metadata-changed", &result);
@@ -384,18 +384,14 @@ pub async fn write_file(
 }
 
 pub(crate) fn markdown_file_entry(path: &Path) -> Option<DirEntry> {
-    if !path.is_file()
-        || !path
-            .extension()
-            .is_some_and(|e| e.eq_ignore_ascii_case("md"))
-    {
+    if !path.is_file() || !is_md_extension(path) {
         return None;
     }
 
     let name = path.file_name()?.to_string_lossy().to_string();
     Some(DirEntry {
         name,
-        path: path.to_string_lossy().to_string(),
+        path: path_to_wire(path),
         is_dir: false,
         is_markdown: true,
         modified_at: modified_time(path),
@@ -434,11 +430,12 @@ pub async fn read_recent_files(
 }
 
 pub fn read_file_entries_impl(paths: Vec<String>, root: &Path) -> Vec<DirEntry> {
+    let normalized_root = normalize_fs_path(root);
     paths
         .into_iter()
         .filter_map(|path| {
-            let path = PathBuf::from(path);
-            if !path.starts_with(root) {
+            let path = normalize_fs_path(Path::new(&path));
+            if !path.starts_with(&normalized_root) {
                 return None;
             }
             markdown_file_entry(&path)
@@ -484,7 +481,7 @@ pub fn create_file_impl(path: &str) -> Result<FileContent, AppError> {
     }
     crate::telemetry::track("file_created");
     Ok(FileContent {
-        path: path.to_string(),
+        path: path_to_wire(&file_path),
         content: default_content.to_string(),
         modified_at: modified_time(&file_path),
     })
@@ -514,7 +511,7 @@ pub fn create_directory_impl(path: &str) -> Result<DirEntry, AppError> {
     crate::telemetry::track("folder_created");
     Ok(DirEntry {
         name,
-        path: path.to_string(),
+        path: path_to_wire(&dir_path),
         is_dir: true,
         is_markdown: false,
         modified_at: modified_time(&dir_path),
@@ -563,11 +560,9 @@ fn create_sidebar_entry_with(
     kind: SidebarEntryKind,
     mut create_candidate: impl FnMut(&Path, SidebarEntryKind) -> Result<DirEntry, AppError>,
 ) -> Result<DirEntry, AppError> {
-    let root = workspace_root
-        .canonicalize()
-        .map_err(|error| AppError::Io(error.to_string()))?;
-    let parent = parent_path
-        .canonicalize()
+    let root =
+        canonicalize_clean(workspace_root).map_err(|error| AppError::Io(error.to_string()))?;
+    let parent = canonicalize_clean(parent_path)
         .map_err(|_| AppError::NotFound(parent_path.to_string_lossy().to_string()))?;
     if !parent.is_dir() || !parent.starts_with(&root) {
         return Err(AppError::InvalidPath(
@@ -620,16 +615,14 @@ fn create_sidebar_entry_for_snapshot(
     create_sidebar_entry_with(parent_path, workspace_root, kind, |candidate, kind| {
         state
             .with_workspace_snapshot(workspace_root, workspace_epoch, || {
-                let live_root = workspace_root
-                    .canonicalize()
+                let live_root = canonicalize_clean(workspace_root)
                     .map_err(|error| AppError::Io(error.to_string()))?;
                 if live_root != workspace_root {
                     return Err(AppError::InvalidPath(
                         "Workspace folder changed before the sidebar entry could be created".into(),
                     ));
                 }
-                let live_parent = parent_path
-                    .canonicalize()
+                let live_parent = canonicalize_clean(parent_path)
                     .map_err(|_| AppError::NotFound(parent_path.to_string_lossy().into_owned()))?;
                 if !live_parent.is_dir() || !live_parent.starts_with(&live_root) {
                     return Err(AppError::InvalidPath(
@@ -670,10 +663,10 @@ pub fn rename_entry_impl(old_path: &str, new_path: &str) -> Result<(), AppError>
         return Err(AppError::NotFound(old_path.to_string()));
     }
     let new = PathBuf::from(new_path);
-    if new.exists() {
+    if new.exists() && !is_case_only_rename(&old, &new) {
         return Err(AppError::AlreadyExists(new_path.to_string()));
     }
-    fs::rename(old, new)?;
+    rename_with_retry(&old, &new)?;
     Ok(())
 }
 
@@ -720,11 +713,15 @@ pub fn reveal_in_file_manager_impl(path: &str) -> Result<(), AppError> {
 
     #[cfg(target_os = "windows")]
     {
-        // `explorer /select,<path>` selects the file inside its parent. The
-        // comma must be part of the same argument or Windows parses it as a
-        // separator.
+        use std::os::windows::process::CommandExt;
+        // `explorer.exe` requires native backslash paths without `\\?\` and
+        // parses `/select,"<path>"` directly on the Win32 command line (using
+        // `Command::arg` would wrap the `/select,` switch itself in quotes when
+        // the path contains spaces).
+        let native = crate::paths::to_native_path_string(&target);
+        let safe = native.replace('"', "");
         std::process::Command::new("explorer")
-            .arg(format!("/select,{}", target.display()))
+            .raw_arg(format!("/select,\"{safe}\""))
             .spawn()
             .map_err(|e| AppError::Io(e.to_string()))?;
     }
@@ -1219,6 +1216,18 @@ mod tests {
         let path = dir.path().join("doc.md");
         fs::write(&path, "Just a paragraph.\nAnother line.").unwrap();
         assert_eq!(extract_title(&path), None);
+    }
+
+    #[test]
+    fn test_rename_entry_allows_case_only_rename() {
+        let dir = TempDir::new().unwrap();
+        let old = dir.path().join("notes.md");
+        let new = dir.path().join("Notes.md");
+        fs::write(&old, "# Hello").unwrap();
+
+        rename_entry_impl(&old.to_string_lossy(), &new.to_string_lossy()).unwrap();
+        assert!(new.exists());
+        assert_eq!(fs::read_to_string(&new).unwrap(), "# Hello");
     }
 
     #[test]

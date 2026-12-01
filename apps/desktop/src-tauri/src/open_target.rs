@@ -13,6 +13,7 @@
 //! Both paths share one canonicalization + classification routine so the two
 //! entry surfaces can never drift.
 
+use crate::paths::{canonicalize_clean, path_to_wire};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 
@@ -70,18 +71,18 @@ fn classify(path: &Path) -> Result<PendingOpenPayload, OpenTargetError> {
     let metadata = path.metadata().map_err(OpenTargetError::Io)?;
 
     if metadata.is_dir() {
-        let canonical = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+        let canonical = canonicalize_clean(path).unwrap_or_else(|_| path.to_path_buf());
         return Ok(PendingOpenPayload {
-            workspace: Some(canonical.to_string_lossy().to_string()),
+            workspace: Some(path_to_wire(&canonical)),
             file: None,
         });
     }
 
     if metadata.is_file() && is_markdown(path) {
-        let canonical_file = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+        let canonical_file = canonicalize_clean(path).unwrap_or_else(|_| path.to_path_buf());
         return Ok(PendingOpenPayload {
             workspace: None,
-            file: Some(canonical_file.to_string_lossy().to_string()),
+            file: Some(path_to_wire(&canonical_file)),
         });
     }
 
@@ -106,7 +107,7 @@ mod tests {
         assert!(payload.file.is_none());
         assert_eq!(
             payload.workspace.unwrap(),
-            dir.path().canonicalize().unwrap().to_string_lossy()
+            path_to_wire(&canonicalize_clean(dir.path()).unwrap())
         );
     }
 
@@ -123,7 +124,7 @@ mod tests {
         );
         assert_eq!(
             payload.file.unwrap(),
-            file.canonicalize().unwrap().to_string_lossy()
+            path_to_wire(&canonicalize_clean(&file).unwrap())
         );
     }
 

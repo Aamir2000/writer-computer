@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-01
+
+- Add native Windows x64 support while preserving all macOS behavior.
+  - Normalize Win32 verbatim paths (`\\?\`, `\\?\UNC\`), drive roots (`C:/`), UNC shares (`//server/share`), and path separators consistently across the Rust backend, file watcher, fuzzy search, session persistence, native file/folder dialogs, and React stores.
+  - Fix Windows launch dispatch (`Writer.exe`), local image rendering over WebView2 `http://asset.localhost` CSP, CRLF (`\r\n`) frontmatter and heading extraction, case-only file renames, transient Windows file-lock retries during atomic saves, `explorer.exe /select` quoting, and relative path resolution in single-instance launches.
+  - Add a Windows window configuration (`tauri.windows.conf.json`) with native decorations and opaque rendering, native title bar updates, an idiomatic Windows menu bar (`File`, `Edit`, `Window`, `Help`), platform-aware chrome insets and `Ctrl+` shortcut badges, and `AltGr` (`Ctrl+Alt`) shortcut guards.
+  - Configure per-user NSIS (`.exe`) and MSI (`.msi`) Windows x64 installers with WebView2 bootstrapper handling, passive Windows auto-updater support, a multi-platform updater manifest script, a `windows-latest` GitHub Actions build workflow, and Windows build/release documentation (`docs/windows.md`).
+
 ## 2026-10-28
 
 - The docs cover more of the app: [finding your way around a note](https://writer.computer/docs/navigate-a-note/) (the heading outline at the edge of a note, links to headings, find and replace, word counts), [tables, tasks and code](https://writer.computer/docs/tables-tasks-and-code/), [customizing the look](https://writer.computer/docs/customize-the-look/) and [the sidebar](https://writer.computer/docs/sidebar/). The keyboard shortcuts page no longer lists ⌘H, which isn't bound, and says that ⌘O is the same as ⌘P.

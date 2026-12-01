@@ -1,4 +1,4 @@
-import { getParentDir } from "@/lib/paths";
+import { ensureTrailingSlash, getParentDir, joinPath } from "@/lib/paths";
 import type { DirEntry } from "@/types/fs";
 
 /**
@@ -25,14 +25,14 @@ export function canMoveInto(sourcePath: string, sourceIsDir: boolean, destDir: s
   if (sourceIsDir) {
     // Can't move a folder into itself or any of its descendants.
     if (destDir === sourcePath) return false;
-    if (destDir.startsWith(`${sourcePath}/`)) return false;
+    if (destDir.startsWith(ensureTrailingSlash(sourcePath))) return false;
   }
   return true;
 }
 
 /** Destination path for moving `entry` into `destDir`, preserving its name. */
 export function computeMovePath(entry: DirEntry, destDir: string): string {
-  return `${destDir}/${entry.name}`;
+  return joinPath(destDir, entry.name);
 }
 
 /**

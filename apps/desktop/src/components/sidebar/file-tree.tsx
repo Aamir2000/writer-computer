@@ -23,7 +23,7 @@ import { useOpenFile } from "@/hooks/use-tabs";
 import { useBooleanSetting, useSetting } from "@/hooks/use-settings";
 import { useWorkspaceRoot } from "@/hooks/use-workspace";
 import * as tauri from "@/lib/tauri";
-import { getFileStem, getParentDir } from "@/lib/paths";
+import { getFileStem, getParentDir, joinPath } from "@/lib/paths";
 import { useMoveEntry } from "./use-move-entry";
 import { useTreeDrag } from "./use-tree-drag";
 import { useFileTreeContextMenus } from "./use-file-tree-context-menus";
@@ -203,14 +203,14 @@ export function FileTree({
       if (entry.is_dir) {
         // For directories, the value is the full name.
         if (trimmed === entry.name) return;
-        newPath = `${parent}/${trimmed}`;
+        newPath = joinPath(parent, trimmed);
         conflictMessage = `A folder named "${trimmed}" already exists.`;
       } else {
         // For files, the value is the stem only.
         const currentStem = getFileStem(entry.name);
         if (trimmed === currentStem) return;
         const ext = getExtension(entry.name);
-        newPath = `${parent}/${trimmed}${ext}`;
+        newPath = joinPath(parent, `${trimmed}${ext}`);
         conflictMessage = `A file named "${trimmed}${ext}" already exists.`;
       }
       if (newPath === entry.path) return;

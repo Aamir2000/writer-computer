@@ -128,12 +128,8 @@ fn write_identity(app_data_dir: &Path, identity: &Identity) {
         }
     };
     let path = identity_path(app_data_dir);
-    let temp_path = path.with_extension("json.tmp");
-    let written =
-        std::fs::write(&temp_path, json).and_then(|()| std::fs::rename(&temp_path, &path));
-    if let Err(error) = written {
+    if let Err(error) = crate::paths::atomic_write(&path, json) {
         eprintln!("telemetry: failed to write identity: {error}");
-        let _ = std::fs::remove_file(&temp_path);
     }
 }
 

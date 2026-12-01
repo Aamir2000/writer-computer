@@ -7,6 +7,7 @@ mod ignore;
 #[cfg(target_os = "macos")]
 mod macos;
 pub mod open_target;
+pub mod paths;
 mod state;
 mod telemetry;
 #[cfg(desktop)]
@@ -18,8 +19,11 @@ use commands::settings::init_window_settings;
 use error::AppError;
 use open_target::resolve_path;
 pub use open_target::PendingOpenPayload;
+use paths::{canonicalize_clean, path_to_wire};
 use state::AppState;
 use std::path::{Path, PathBuf};
+#[cfg(not(target_os = "macos"))]
+use tauri::menu::AboutMetadata;
 #[cfg(target_os = "macos")]
 use tauri::menu::MenuItem;
 use tauri::menu::{MenuBuilder, MenuItemBuilder, PredefinedMenuItem, SubmenuBuilder};
@@ -48,9 +52,10 @@ fn queue_open_event(app: &tauri::AppHandle, label: &str, payload: PendingOpenPay
 }
 
 /// Show a window and bring it forward. `set_focus` alone does nothing for a
-/// window the user hid with the last Cmd+W, so every "focus the existing
-/// window" path goes through here.
+/// window the user hid with the last Cmd+W on macOS or minimized to the
+/// taskbar on Windows, so every "focus the existing window" path goes here.
 fn reveal_window(window: &WebviewWindow) {
+    let _ = window.unminimize();
     let _ = window.show();
     let _ = window.set_focus();
 }
@@ -112,10 +117,8 @@ pub(crate) fn open_new_workspace_window(
     // (`/var/foo` vs. `/private/var/foo`, symlinked workspaces) don't spawn
     // duplicate windows and the watcher's canonical workspace_root matches
     // the pending-open record.
-    let workspace = raw_workspace
-        .canonicalize()
-        .map_err(|e| AppError::Io(e.to_string()))?;
-    let workspace_str = workspace.to_string_lossy().to_string();
+    let workspace = canonicalize_clean(&raw_workspace).map_err(|e| AppError::Io(e.to_string()))?;
+    let workspace_str = path_to_wire(&workspace);
 
     if let Some(existing_label) = app.state::<AppState>().find_by_workspace(&workspace) {
         if let Some(window) = app.get_webview_window(&existing_label) {
@@ -157,9 +160,7 @@ pub(crate) fn open_standalone_file_window(
 
     // Canonicalize so lookup, pending-open dedupe, and the watcher's path
     // equality all agree (`/var` vs. `/private/var` aliasing).
-    let file = raw
-        .canonicalize()
-        .map_err(|e| AppError::Io(e.to_string()))?;
+    let file = canonicalize_clean(&raw).map_err(|e| AppError::Io(e.to_string()))?;
 
     if let Some(existing_label) = app.state::<AppState>().find_by_standalone_file(&file) {
         if let Some(window) = app.get_webview_window(&existing_label) {
@@ -173,7 +174,7 @@ pub(crate) fn open_standalone_file_window(
     init_window_settings(app, &state)?;
     state.set_startup_open(PendingOpenPayload {
         workspace: None,
-        file: Some(file.to_string_lossy().to_string()),
+        file: Some(path_to_wire(&file)),
     });
 
     build_secondary_window(app, label)
@@ -287,18 +288,17 @@ fn install_app_menu(
         .build(app)?;
 
     #[cfg(target_os = "macos")]
-    let cli_item = MenuItemBuilder::with_id("cli.toggle", CLI_MENU_INSTALL_LABEL).build(app)?;
+    let menu = {
+        let cli_item = MenuItemBuilder::with_id("cli.toggle", CLI_MENU_INSTALL_LABEL).build(app)?;
 
-    let app_submenu = {
-        let b = SubmenuBuilder::new(app, "Writer")
+        let app_submenu = SubmenuBuilder::new(app, "Writer")
             .item(&PredefinedMenuItem::about(app, Some("About Writer"), None)?)
             .separator()
             .item(&check_item)
             .separator()
-            .item(&preferences_item);
-        #[cfg(target_os = "macos")]
-        let b = b.item(&cli_item);
-        b.separator()
+            .item(&preferences_item)
+            .item(&cli_item)
+            .separator()
             .item(&PredefinedMenuItem::services(app, None)?)
             .separator()
             .item(&PredefinedMenuItem::hide(app, None)?)
@@ -306,30 +306,79 @@ fn install_app_menu(
             .item(&PredefinedMenuItem::show_all(app, None)?)
             .separator()
             .item(&PredefinedMenuItem::quit(app, None)?)
+            .build()?;
+
+        let edit_submenu = SubmenuBuilder::new(app, "Edit")
+            .undo()
+            .redo()
+            .separator()
+            .cut()
+            .copy()
+            .paste()
+            .select_all()
+            .build()?;
+
+        let window_submenu = SubmenuBuilder::new(app, "Window")
+            .minimize()
+            .item(&PredefinedMenuItem::fullscreen(app, None)?)
+            .item(&PredefinedMenuItem::close_window(app, None)?)
+            .build()?;
+
+        app.manage(CliMenuItem(cli_item));
+
+        MenuBuilder::new(app)
+            .item(&app_submenu)
+            .item(&edit_submenu)
+            .item(&window_submenu)
             .build()?
     };
 
-    let edit_submenu = SubmenuBuilder::new(app, "Edit")
-        .undo()
-        .redo()
-        .separator()
-        .cut()
-        .copy()
-        .paste()
-        .select_all()
-        .build()?;
+    #[cfg(not(target_os = "macos"))]
+    let menu = {
+        let about_metadata = AboutMetadata {
+            name: Some("Writer".to_string()),
+            version: Some(app.package_info().version.to_string()),
+            ..Default::default()
+        };
 
-    let window_submenu = SubmenuBuilder::new(app, "Window")
-        .minimize()
-        .item(&PredefinedMenuItem::fullscreen(app, None)?)
-        .item(&PredefinedMenuItem::close_window(app, None)?)
-        .build()?;
+        let file_submenu = SubmenuBuilder::new(app, "File")
+            .item(&preferences_item)
+            .separator()
+            .item(&PredefinedMenuItem::quit(app, Some("Exit"))?)
+            .build()?;
 
-    let menu = MenuBuilder::new(app)
-        .item(&app_submenu)
-        .item(&edit_submenu)
-        .item(&window_submenu)
-        .build()?;
+        let edit_submenu = SubmenuBuilder::new(app, "Edit")
+            .undo()
+            .redo()
+            .separator()
+            .cut()
+            .copy()
+            .paste()
+            .select_all()
+            .build()?;
+
+        let window_submenu = SubmenuBuilder::new(app, "Window")
+            .minimize()
+            .item(&PredefinedMenuItem::close_window(app, None)?)
+            .build()?;
+
+        let help_submenu = SubmenuBuilder::new(app, "Help")
+            .item(&check_item)
+            .separator()
+            .item(&PredefinedMenuItem::about(
+                app,
+                Some("About Writer"),
+                Some(about_metadata),
+            )?)
+            .build()?;
+
+        MenuBuilder::new(app)
+            .item(&file_submenu)
+            .item(&edit_submenu)
+            .item(&window_submenu)
+            .item(&help_submenu)
+            .build()?
+    };
 
     app.set_menu(menu)?;
 
@@ -337,10 +386,7 @@ fn install_app_menu(
     app.manage(updater::UpdaterManager::new(menu_items, app_data_dir));
 
     #[cfg(target_os = "macos")]
-    {
-        app.manage(CliMenuItem(cli_item));
-        refresh_cli_menu(app);
-    }
+    refresh_cli_menu(app);
 
     app.on_menu_event(|app, event| match event.id().0.as_str() {
         "updater.check" => updater::start_check(app.clone(), true),
@@ -453,14 +499,33 @@ fn run_cli_uninstall(app: tauri::AppHandle) {
     });
 }
 
+/// Extract the first positional path argument from argv and resolve relative
+/// paths against `cwd` so CLI invocations like `Writer.exe .` or
+/// `Writer.exe notes\readme.md` resolve from the caller's working directory.
+fn resolve_argv_target(argv: &[String], cwd: Option<&Path>) -> Option<PendingOpenPayload> {
+    let arg = argv
+        .iter()
+        .skip(1)
+        .find(|value| !value.is_empty() && !value.starts_with('-'))?;
+    let raw = PathBuf::from(arg);
+    let candidate = if raw.is_absolute() {
+        raw
+    } else if let Some(base) = cwd {
+        base.join(raw)
+    } else {
+        raw
+    };
+    resolve_path(&candidate)
+}
+
 /// Handle a second Writer launch while one is already running. With
 /// `tauri-plugin-single-instance` the OS routes the second process's argv
 /// here via the existing process; we translate that into either opening a
 /// new window for the argv path or surfacing the existing windows if the
 /// user just re-launched the app without an argument.
-fn handle_single_instance(app: &tauri::AppHandle, argv: Vec<String>) {
-    let path_arg = argv.into_iter().nth(1);
-    match path_arg.and_then(|arg| resolve_path(&PathBuf::from(arg))) {
+fn handle_single_instance(app: &tauri::AppHandle, argv: Vec<String>, cwd: String) {
+    let cwd_path = (!cwd.is_empty()).then(|| PathBuf::from(cwd));
+    match resolve_argv_target(&argv, cwd_path.as_deref()) {
         Some(payload) => {
             let result = match (&payload.workspace, &payload.file) {
                 (Some(workspace), file) => {
@@ -492,8 +557,8 @@ fn handle_single_instance(app: &tauri::AppHandle, argv: Vec<String>) {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
-            handle_single_instance(app, argv);
+        .plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
+            handle_single_instance(app, argv, cwd);
         }))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
@@ -535,11 +600,9 @@ pub fn run() {
             #[cfg(not(target_os = "macos"))]
             {
                 let args: Vec<String> = std::env::args().collect();
-                if args.len() > 1 {
-                    let path = PathBuf::from(&args[1]);
-                    if let Some(payload) = resolve_path(&path) {
-                        main_state.set_startup_open(payload);
-                    }
+                let cwd = std::env::current_dir().ok();
+                if let Some(payload) = resolve_argv_target(&args, cwd.as_deref()) {
+                    main_state.set_startup_open(payload);
                 }
             }
 
@@ -718,4 +781,37 @@ pub fn run() {
                 }
             }
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempfile::tempdir;
+
+    #[test]
+    fn resolve_argv_target_resolves_relative_paths_against_cwd_and_skips_flags() {
+        let dir = tempdir().unwrap();
+        let note = dir.path().join("note.md");
+        std::fs::write(&note, "# Hello").unwrap();
+
+        let argv = vec![
+            "Writer.exe".to_string(),
+            "--some-flag".to_string(),
+            "note.md".to_string(),
+        ];
+        let payload = resolve_argv_target(&argv, Some(dir.path())).unwrap();
+        assert!(payload.workspace.is_none());
+        assert_eq!(
+            payload.file.unwrap(),
+            path_to_wire(&canonicalize_clean(&note).unwrap())
+        );
+
+        let dir_argv = vec!["Writer.exe".to_string(), ".".to_string()];
+        let dir_payload = resolve_argv_target(&dir_argv, Some(dir.path())).unwrap();
+        assert_eq!(
+            dir_payload.workspace.unwrap(),
+            path_to_wire(&canonicalize_clean(dir.path()).unwrap())
+        );
+        assert!(dir_payload.file.is_none());
+    }
 }

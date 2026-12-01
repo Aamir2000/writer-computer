@@ -381,7 +381,12 @@ mod tests {
 
         let calls = launcher.calls.borrow();
         assert_eq!(calls.len(), 1);
-        assert_eq!(calls[0].as_ref().unwrap(), &target.canonicalize().unwrap());
+        assert_eq!(
+            calls[0].as_ref().unwrap(),
+            &PathBuf::from(crate::paths::path_to_wire(
+                &crate::paths::canonicalize_clean(&target).unwrap()
+            ))
+        );
     }
 
     #[test]
@@ -394,7 +399,12 @@ mod tests {
         let _ = run(argv(&["writer", "note.md"]), cwd.path(), &launcher);
 
         let calls = launcher.calls.borrow();
-        assert_eq!(calls[0].as_ref().unwrap(), &md.canonicalize().unwrap());
+        assert_eq!(
+            calls[0].as_ref().unwrap(),
+            &PathBuf::from(crate::paths::path_to_wire(
+                &crate::paths::canonicalize_clean(&md).unwrap()
+            ))
+        );
     }
 
     #[test]
@@ -451,9 +461,11 @@ mod tests {
     fn resolve_input_path_joins_relative_against_cwd() {
         let cwd = Path::new("/tmp/work");
         assert_eq!(resolve_input_path(Path::new("foo"), cwd), cwd.join("foo"));
-        assert_eq!(
-            resolve_input_path(Path::new("/abs/path"), cwd),
-            PathBuf::from("/abs/path")
-        );
+        let abs = if cfg!(windows) {
+            Path::new(r"C:\abs\path")
+        } else {
+            Path::new("/abs/path")
+        };
+        assert_eq!(resolve_input_path(abs, cwd), abs.to_path_buf());
     }
 }

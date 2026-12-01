@@ -4,10 +4,12 @@
 use std::path::Path;
 use std::process::ExitCode;
 
-/// Multi-call dispatch: a symlink named `writer` in the user's PATH points
-/// at the Writer app binary. When invoked through that symlink, argv[0]'s
-/// basename is `writer` and we run the CLI. Invoked as `Writer` (the usual
-/// case, direct from the bundle), we run the Tauri app.
+/// Multi-call dispatch: on macOS, a symlink named `writer` in the user's PATH
+/// points at the Writer app binary. When invoked through that symlink,
+/// argv[0]'s basename is exact lowercase `writer` and we run the CLI. Invoked
+/// directly as the app binary (`Writer` / `Writer.exe` / `desktop`), we run
+/// the Tauri GUI app (which handles file/folder argv and single-instance
+/// forwarding natively on Windows and Linux).
 fn main() -> ExitCode {
     if is_cli_invocation() {
         let argv: Vec<_> = std::env::args_os().collect();
@@ -18,6 +20,7 @@ fn main() -> ExitCode {
     ExitCode::SUCCESS
 }
 
+#[cfg(target_os = "macos")]
 fn is_cli_invocation() -> bool {
     let Some(arg0) = std::env::args_os().next() else {
         return false;
@@ -25,6 +28,11 @@ fn is_cli_invocation() -> bool {
     Path::new(&arg0)
         .file_stem()
         .and_then(|s| s.to_str())
-        .map(|name| name.eq_ignore_ascii_case("writer"))
+        .map(|name| name == "writer")
         .unwrap_or(false)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn is_cli_invocation() -> bool {
+    false
 }

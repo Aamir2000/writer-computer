@@ -1,4 +1,5 @@
 use crate::ignore::{is_gitignore_path, WorkspaceIgnore};
+use crate::paths::{is_md_extension, normalize_fs_path, path_to_wire};
 use crate::state::{self, AppState, WorkspaceState};
 use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use serde::Serialize;
@@ -104,14 +105,15 @@ fn is_config_file(path: &Path) -> bool {
 /// keystrokes. The entry is *not* consumed on match — `record_write` cleans up
 /// expired entries on its next call.
 fn is_self_write(state: &WorkspaceState, path: &Path) -> bool {
+    let key = normalize_fs_path(path);
     let writes = state.recent_writes.read();
     let hit = writes
-        .get(path)
+        .get(&key)
         .is_some_and(|written_at| written_at.elapsed() < SELF_WRITE_TTL);
     if hit {
         wlog!(
             "self-write suppressed: {} ({} tracked)",
-            path.display(),
+            key.display(),
             writes.len()
         );
     }
@@ -119,16 +121,13 @@ fn is_self_write(state: &WorkspaceState, path: &Path) -> bool {
 }
 
 pub fn record_write(state: &WorkspaceState, path: &Path) {
+    let key = normalize_fs_path(path);
     let mut writes = state.recent_writes.write();
-    writes.insert(path.to_path_buf(), Instant::now());
+    writes.insert(key.clone(), Instant::now());
 
     // Clean up stale entries
     writes.retain(|_, t| t.elapsed() < SELF_WRITE_TTL);
-    wlog!(
-        "record_write: {} ({} tracked)",
-        path.display(),
-        writes.len()
-    );
+    wlog!("record_write: {} ({} tracked)", key.display(), writes.len());
 }
 
 /// Push `path` into the file index if not already present, then refresh the
@@ -301,12 +300,7 @@ fn prepare_subtree_merge(
         if !paths.insert(file.path.clone()) {
             continue;
         }
-        let relative_path = file
-            .path
-            .strip_prefix(root)
-            .unwrap_or(&file.path)
-            .to_string_lossy()
-            .to_string();
+        let relative_path = path_to_wire(file.path.strip_prefix(root).unwrap_or(&file.path));
         index.push(crate::state::IndexedFile {
             path: file.path,
             relative_path,
@@ -397,7 +391,7 @@ pub fn start_watcher(
     root: &Path,
     epoch: u64,
 ) -> Result<RecommendedWatcher, notify::Error> {
-    let root_path = root.to_path_buf();
+    let root_path = normalize_fs_path(root);
     let (tx, rx) = std::sync::mpsc::channel::<notify::Result<Event>>();
 
     let mut watcher = RecommendedWatcher::new(
@@ -464,7 +458,9 @@ pub fn start_watcher(
             let mut rebuild_ignore = false;
 
             for event in pending.drain(..) {
-                for path in &event.paths {
+                for raw_path in &event.paths {
+                    let path = normalize_fs_path(raw_path);
+                    let path = path.as_path();
                     if should_ignore(path, &watched_root) {
                         wlog!("filter[should_ignore]: {}", path.display());
                         continue;
@@ -502,10 +498,7 @@ pub fn start_watcher(
                         continue;
                     }
 
-                    if !is_dir
-                        && path.extension().and_then(|e| e.to_str()) == Some("md")
-                        && path.exists()
-                    {
+                    if !is_dir && is_md_extension(path) && path.exists() {
                         let modified_at = crate::commands::fs::modified_time(path);
                         publish_prepared_index_for_snapshot(
                             &state,
@@ -523,11 +516,12 @@ pub fn start_watcher(
                         }
                     };
 
+                    let watched_root_wire = path_to_wire(&watched_root);
                     let payload = FileChangeEvent {
-                        path: path.to_string_lossy().to_string(),
+                        path: path_to_wire(path),
                         kind: kind_str.to_string(),
                         workspace: Some(WorkspaceIdentity {
-                            root: watched_root.to_string_lossy().into_owned(),
+                            root: watched_root_wire.clone(),
                             epoch: captured_epoch,
                         }),
                     };
@@ -563,7 +557,7 @@ pub fn start_watcher(
                                 label.clone(),
                                 "settings:changed",
                                 WorkspaceIdentity {
-                                    root: watched_root.to_string_lossy().into_owned(),
+                                    root: watched_root_wire,
                                     epoch: captured_epoch,
                                 },
                             );
@@ -594,7 +588,7 @@ pub fn start_watcher(
                     // FSEvents coalesces Create+Remove for the same path
                     // within one watch window, and Modify(Name) doesn't tell
                     // us which side of the rename this path is.
-                    let is_md = path.extension().and_then(|e| e.to_str()) == Some("md");
+                    let is_md = is_md_extension(path);
                     let path_exists = path.exists();
                     if is_md {
                         if path_exists {
@@ -613,7 +607,7 @@ pub fn start_watcher(
                                 captured_epoch,
                                 || {
                                     prepare_index_removal(&state, &watched_root, |file| {
-                                        file.path.as_path() == path.as_path()
+                                        file.path.as_path() == path
                                     })
                                 },
                             );
@@ -641,8 +635,7 @@ pub fn start_watcher(
                             captured_epoch,
                             || {
                                 prepare_index_removal(&state, &watched_root, |file| {
-                                    file.path.as_path() == path.as_path()
-                                        || file.path.starts_with(path)
+                                    file.path.as_path() == path || file.path.starts_with(path)
                                 })
                             },
                         );
@@ -655,10 +648,10 @@ pub fn start_watcher(
                         if let Some(parent) = path.parent() {
                             wlog!("emit fs:directory-changed (parent) {}", parent.display());
                             let parent_payload = FileChangeEvent {
-                                path: parent.to_string_lossy().to_string(),
+                                path: path_to_wire(parent),
                                 kind: "modified".to_string(),
                                 workspace: Some(WorkspaceIdentity {
-                                    root: watched_root.to_string_lossy().into_owned(),
+                                    root: watched_root_wire,
                                     epoch: captured_epoch,
                                 }),
                             };
@@ -701,7 +694,7 @@ pub fn start_file_watcher(
     file: &Path,
     epoch: u64,
 ) -> Result<RecommendedWatcher, notify::Error> {
-    let file_path = file.to_path_buf();
+    let file_path = normalize_fs_path(file);
     let parent = file_path
         .parent()
         .map(Path::to_path_buf)
@@ -759,11 +752,12 @@ pub fn start_file_watcher(
                 let Some(kind_str) = event_kind_str(&event.kind) else {
                     continue;
                 };
-                for path in &event.paths {
-                    if *path != file_path {
+                for raw_path in &event.paths {
+                    let path = normalize_fs_path(raw_path);
+                    if path != file_path {
                         continue;
                     }
-                    if is_self_write(&state, path) {
+                    if is_self_write(&state, &path) {
                         continue;
                     }
                     wlog!(
@@ -774,7 +768,7 @@ pub fn start_file_watcher(
                         label.clone(),
                         "fs:file-changed",
                         &FileChangeEvent {
-                            path: path.to_string_lossy().to_string(),
+                            path: path_to_wire(&path),
                             kind: kind_str.to_string(),
                             workspace: None,
                         },
@@ -812,14 +806,15 @@ fn spawn_ignore_rebuild(
         {
             return;
         }
+        let root_wire = path_to_wire(&root);
         let _ = handle.emit_to(
             window_label,
             "fs:directory-changed",
             FileChangeEvent {
-                path: root.to_string_lossy().to_string(),
+                path: root_wire.clone(),
                 kind: "modified".to_string(),
                 workspace: Some(WorkspaceIdentity {
-                    root: root.to_string_lossy().into_owned(),
+                    root: root_wire,
                     epoch: captured_epoch,
                 }),
             },
@@ -962,11 +957,11 @@ mod tests {
         // descendant. Before this test existed, the appearing side of a
         // rename was silently no-op'd and search/sidebar drifted from disk.
         let dir = tempfile::TempDir::new().unwrap();
-        let root = dir.path().canonicalize().unwrap();
+        let root = crate::paths::canonicalize_clean(dir.path()).unwrap();
         let nested = root.join("nested");
         std::fs::create_dir_all(nested.join("deeper")).unwrap();
         std::fs::write(nested.join("a.md"), "# a").unwrap();
-        std::fs::write(nested.join("deeper/b.md"), "# b").unwrap();
+        std::fs::write(nested.join("deeper").join("b.md"), "# b").unwrap();
         std::fs::write(nested.join("ignored.txt"), "x").unwrap();
 
         let state = WorkspaceState::default();
@@ -979,7 +974,7 @@ mod tests {
             .map(|f| f.path.clone())
             .collect();
         assert!(paths.contains(&nested.join("a.md")));
-        assert!(paths.contains(&nested.join("deeper/b.md")));
+        assert!(paths.contains(&nested.join("deeper").join("b.md")));
         assert_eq!(paths.len(), 2, "non-md files must not be indexed");
 
         let dirs = state.dirs_with_markdown.read();
@@ -992,7 +987,7 @@ mod tests {
     fn add_subtree_is_idempotent_against_existing_entries() {
         // Re-running over the same directory must not duplicate indexed paths.
         let dir = tempfile::TempDir::new().unwrap();
-        let root = dir.path().canonicalize().unwrap();
+        let root = crate::paths::canonicalize_clean(dir.path()).unwrap();
         std::fs::write(root.join("a.md"), "# a").unwrap();
 
         let state = WorkspaceState::default();

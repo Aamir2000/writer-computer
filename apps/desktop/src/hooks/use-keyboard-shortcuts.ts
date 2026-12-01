@@ -49,8 +49,13 @@ export function useKeyboardShortcuts() {
         return;
       }
 
+      // Primary modifier chord without Alt: on Windows international keyboards,
+      // AltGr sends Ctrl+Alt, so excluding altKey avoids misfiring shortcuts
+      // like Ctrl+\ when typing characters.
+      const modNoAlt = mod && !e.altKey;
+
       // Cmd+P / Cmd+Shift+P — unified search (files + commands)
-      if (mod && (e.key === "p" || e.key === "P")) {
+      if (modNoAlt && (e.key === "p" || e.key === "P")) {
         e.preventDefault();
         if (e.shiftKey || root) openCommandPalette("search");
         return;
@@ -59,9 +64,9 @@ export function useKeyboardShortcuts() {
       // Cmd+W — close current tab. Once the launcher is the only tab left
       // there is nothing to close (closing it would just recreate it), so
       // close the window instead; Rust turns that into a hide for the main
-      // window (see `attach_window_handlers`). Any other tab, including
-      // Settings, closes like a file tab.
-      if (mod && e.key === "w") {
+      // window on macOS (see `attach_window_handlers`). Any other tab,
+      // including Settings, closes like a file tab.
+      if (modNoAlt && e.key.toLowerCase() === "w") {
         if (isCompactFileMode) return;
         e.preventDefault();
         const onlyLauncherLeft = tabs.every((tab) => tab.location.kind === "launcher");
@@ -74,7 +79,7 @@ export function useKeyboardShortcuts() {
       }
 
       // Cmd+\ — toggle sidebar
-      if (mod && e.key === "\\") {
+      if (modNoAlt && e.key === "\\") {
         e.preventDefault();
         if (isCompactFileMode) return;
         toggleSidebar();
@@ -82,21 +87,21 @@ export function useKeyboardShortcuts() {
       }
 
       // Cmd+N — create new note
-      if (mod && e.key === "n") {
+      if (modNoAlt && e.key.toLowerCase() === "n") {
         e.preventDefault();
         if (root) openCommandPalette("create-file");
         return;
       }
 
       // Cmd+O — go to file
-      if (mod && e.key === "o") {
+      if (modNoAlt && e.key.toLowerCase() === "o") {
         e.preventDefault();
         if (root) openCommandPalette("search");
         return;
       }
 
       // Cmd+T — new tab
-      if (mod && e.key === "t") {
+      if (modNoAlt && e.key.toLowerCase() === "t") {
         e.preventDefault();
         if (isCompactFileMode) return;
         if (root) openNewTab();
@@ -138,7 +143,7 @@ export function useKeyboardShortcuts() {
       }
 
       // Cmd+1 through Cmd+9 — jump to Nth tab
-      if (mod && e.key >= "1" && e.key <= "9") {
+      if (modNoAlt && e.key >= "1" && e.key <= "9") {
         e.preventDefault();
         if (isCompactFileMode) return;
         const n = parseInt(e.key) - 1;

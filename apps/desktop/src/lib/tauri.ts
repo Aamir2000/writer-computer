@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import sidebarEntryKinds from "@shared/sidebar-entry-kinds.json";
+import { normalizePath } from "@/lib/paths";
 import type {
   DirEntry,
   FileContent,
@@ -117,7 +118,7 @@ export async function pickWorkspace(): Promise<string | null> {
     multiple: false,
     title: "Open Folder",
   });
-  return selected;
+  return selected ? normalizePath(selected) : null;
 }
 
 export async function pickFile(): Promise<string | null> {
@@ -127,7 +128,7 @@ export async function pickFile(): Promise<string | null> {
     title: "Open File",
     filters: [{ name: "Markdown", extensions: ["md", "mdx", "markdown", "txt"] }],
   });
-  return selected;
+  return selected ? normalizePath(selected) : null;
 }
 
 export function getRecentWorkspaces(): Promise<string[]> {

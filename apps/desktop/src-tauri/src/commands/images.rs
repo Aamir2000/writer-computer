@@ -1,4 +1,5 @@
 use crate::error::AppError;
+use crate::paths::path_to_wire;
 use serde::Serialize;
 use std::fs;
 use std::path::PathBuf;
@@ -63,7 +64,7 @@ pub fn save_clipboard_image_impl(
 
     Ok(ImageSaveResult {
         relative_path,
-        absolute_path: abs_path.to_string_lossy().to_string(),
+        absolute_path: path_to_wire(&abs_path),
     })
 }
 

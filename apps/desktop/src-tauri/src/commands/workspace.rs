@@ -3,6 +3,9 @@ use crate::commands::search::index_workspace_impl;
 use crate::commands::settings::get_global_string_setting;
 use crate::error::AppError;
 use crate::ignore::WorkspaceIgnore;
+use crate::paths::{
+    canonicalize_clean, normalize_fs_path, path_to_wire, session_key, to_native_path_string,
+};
 use crate::state::{AppState, WorkspaceRuntimeDrop, WorkspaceState};
 use crate::watcher::drop_watcher_off_thread;
 use crate::PendingOpenPayload;
@@ -150,8 +153,7 @@ fn validate_workspace_launch_root(path: &Path) -> Result<PathBuf, AppError> {
     if !path.is_dir() {
         return Err(AppError::NotFound(path.to_string_lossy().to_string()));
     }
-    path.canonicalize()
-        .map_err(|error| AppError::Io(error.to_string()))
+    canonicalize_clean(path).map_err(|error| AppError::Io(error.to_string()))
 }
 
 fn validate_terminal_target(
@@ -348,7 +350,7 @@ pub async fn open_workspace_in_file_manager(
     tauri::async_runtime::spawn_blocking(move || {
         open_workspace_in_file_manager_for_snapshot(&state, &root, epoch, |live_root| {
             app.opener()
-                .open_path(live_root.to_string_lossy().into_owned(), None::<String>)
+                .open_path(to_native_path_string(live_root), None::<String>)
                 .map_err(|error| AppError::Io(error.to_string()))
         })
     })
@@ -363,7 +365,7 @@ pub fn close_workspace(
     app: tauri::AppHandle,
 ) -> Result<(), AppError> {
     let state = app.state::<AppState>().get_or_create(webview.label());
-    let expected_root = PathBuf::from(&root);
+    let expected_root = normalize_fs_path(Path::new(&root));
     let runtime = state
         .clear_workspace_if_current(&expected_root)
         .map_err(|()| {
@@ -421,9 +423,7 @@ pub(crate) fn canonicalize_workspace_root(path: &str) -> Result<PathBuf, AppErro
     if !raw_root.exists() || !raw_root.is_dir() {
         return Err(AppError::NotFound(path.to_string()));
     }
-    raw_root
-        .canonicalize()
-        .map_err(|e| AppError::Io(e.to_string()))
+    canonicalize_clean(&raw_root).map_err(|e| AppError::Io(e.to_string()))
 }
 
 fn prepare_workspace_state(
@@ -432,7 +432,7 @@ fn prepare_workspace_state(
     path: &str,
 ) -> Result<WorkspaceInfo, AppError> {
     let root = canonicalize_workspace_root(path)?;
-    let canonical_path = root.to_string_lossy().to_string();
+    let canonical_path = path_to_wire(&root);
 
     let name = root
         .file_name()
@@ -520,7 +520,7 @@ fn run_workspace_bootstrap(
     {
         return;
     }
-    let root_string = root.to_string_lossy().into_owned();
+    let root_string = path_to_wire(&root);
     let _ = handle.emit_to(
         label.clone(),
         "fs:directory-changed",
@@ -790,9 +790,7 @@ pub(crate) fn watch_standalone_file_impl(
     if !raw.is_file() {
         return Err(AppError::NotFound(path.to_string()));
     }
-    let file = raw
-        .canonicalize()
-        .map_err(|e| AppError::Io(e.to_string()))?;
+    let file = canonicalize_clean(&raw).map_err(|e| AppError::Io(e.to_string()))?;
 
     let state = app.state::<AppState>().get_or_create(label);
     let epoch = state.workspace_epoch.fetch_add(1, Ordering::SeqCst) + 1;
@@ -889,7 +887,7 @@ pub fn save_session(
     active_index: Option<usize>,
     app: tauri::AppHandle,
 ) -> Result<(), AppError> {
-    let key = workspace_root.trim_end_matches('/').to_string();
+    let key = session_key(&workspace_root);
     // Hold the cross-window file lock for the full read-modify-write so two
     // windows saving sessions simultaneously don't drop each other's updates.
     let state = app.state::<AppState>();
@@ -909,7 +907,7 @@ pub(crate) fn load_session_impl(
     app: &tauri::AppHandle,
     workspace_root: &str,
 ) -> Result<Option<SessionData>, AppError> {
-    let key = workspace_root.trim_end_matches('/').to_string();
+    let key = session_key(workspace_root);
     let sessions = load_all_sessions(app);
     Ok(sessions.get(&key).cloned())
 }
@@ -948,7 +946,7 @@ mod tests {
         let raw = dir.path().to_string_lossy().to_string();
         let canonical = canonicalize_workspace_root(&raw).unwrap();
         assert!(canonical.is_absolute());
-        assert_eq!(canonical, std::fs::canonicalize(&raw).unwrap());
+        assert_eq!(canonical, canonicalize_clean(Path::new(&raw)).unwrap());
     }
 
     #[test]
@@ -1084,12 +1082,12 @@ mod tests {
         let workspace = TempDir::new().unwrap();
         let nested = workspace.path().join("drafts").join("chapter one");
         std::fs::create_dir_all(&nested).unwrap();
-        let root = workspace.path().canonicalize().unwrap();
+        let root = canonicalize_clean(workspace.path()).unwrap();
 
         assert_eq!(validate_terminal_target(&root, None).unwrap(), root);
         assert_eq!(
             validate_terminal_target(&root, Some(&nested)).unwrap(),
-            nested.canonicalize().unwrap()
+            canonicalize_clean(&nested).unwrap()
         );
     }
 
@@ -1099,7 +1097,7 @@ mod tests {
         let sibling = TempDir::new().unwrap();
         let file = workspace.path().join("note.md");
         std::fs::write(&file, "# Note").unwrap();
-        let root = workspace.path().canonicalize().unwrap();
+        let root = canonicalize_clean(workspace.path()).unwrap();
 
         assert!(matches!(
             validate_terminal_target(&root, Some(&file)).unwrap_err(),
@@ -1198,8 +1196,8 @@ mod tests {
     fn terminal_launch_snapshot_rejects_workspace_switches_and_epoch_aba() {
         let first = TempDir::new().unwrap();
         let second = TempDir::new().unwrap();
-        let first_root = first.path().canonicalize().unwrap();
-        let second_root = second.path().canonicalize().unwrap();
+        let first_root = canonicalize_clean(first.path()).unwrap();
+        let second_root = canonicalize_clean(second.path()).unwrap();
         let state = WorkspaceState::default();
         let first_epoch = state.replace_workspace_root(first_root.clone());
         let (snapshotted_root, snapshotted_epoch) = state.workspace_snapshot().unwrap();
@@ -1227,7 +1225,7 @@ mod tests {
     fn guarded_launch_helpers_reject_stale_callbacks_and_hold_the_workspace_read_guard() {
         let first = TempDir::new().unwrap();
         let second = TempDir::new().unwrap();
-        let first_root = first.path().canonicalize().unwrap();
+        let first_root = canonicalize_clean(first.path()).unwrap();
         let state = WorkspaceState::default();
         let epoch = state.replace_workspace_root(first_root.clone());
 
@@ -1240,7 +1238,7 @@ mod tests {
         .unwrap();
         assert!(terminal_ran.get());
 
-        state.replace_workspace_root(second.path().canonicalize().unwrap());
+        state.replace_workspace_root(canonicalize_clean(second.path()).unwrap());
         terminal_ran.set(false);
         assert!(matches!(
             with_terminal_launch_snapshot(&state, &first_root, epoch, None, &first_root, || {

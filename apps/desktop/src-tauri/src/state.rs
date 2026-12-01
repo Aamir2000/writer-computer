@@ -292,11 +292,11 @@ impl WorkspaceState {
     }
 
     pub fn has_pending_workspace(&self, path: &Path) -> bool {
+        let target = crate::paths::normalize_fs_path(path);
         let matches = |payload: &PendingOpenPayload| {
-            payload
-                .workspace
-                .as_deref()
-                .is_some_and(|workspace| Path::new(workspace) == path)
+            payload.workspace.as_deref().is_some_and(|workspace| {
+                crate::paths::normalize_fs_path(Path::new(workspace)) == target
+            })
         };
         if self.startup_open.lock().as_ref().is_some_and(matches) {
             return true;
@@ -305,12 +305,13 @@ impl WorkspaceState {
     }
 
     pub fn has_pending_file(&self, path: &Path) -> bool {
+        let target = crate::paths::normalize_fs_path(path);
         let matches = |payload: &PendingOpenPayload| {
             payload.workspace.is_none()
                 && payload
                     .file
                     .as_deref()
-                    .is_some_and(|file| Path::new(file) == path)
+                    .is_some_and(|file| crate::paths::normalize_fs_path(Path::new(file)) == target)
         };
         if self.startup_open.lock().as_ref().is_some_and(matches) {
             return true;

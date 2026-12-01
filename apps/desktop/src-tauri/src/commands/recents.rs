@@ -7,6 +7,7 @@
 
 use crate::commands::fs::markdown_file_entry;
 use crate::error::AppError;
+use crate::paths::{atomic_write, canonicalize_clean, is_md_extension, path_to_wire};
 use crate::state::AppState;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -84,9 +85,7 @@ fn load_recent_files(app: &tauri::AppHandle) -> Vec<RecentEntry> {
 fn save_recent_files(app: &tauri::AppHandle, recents: &[RecentEntry]) -> Result<(), AppError> {
     let path = recent_files_path(app)?;
     let data = serde_json::to_string_pretty(recents).map_err(|e| AppError::Io(e.to_string()))?;
-    let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, data)?;
-    std::fs::rename(&tmp, &path)?;
+    atomic_write(&path, data)?;
     Ok(())
 }
 
@@ -103,10 +102,7 @@ fn push_recent(recents: &mut Vec<RecentEntry>, path: String, opened_at: u64) {
 // recorded under a wider filter were persisted but silently dropped at read
 // time, leaving the picker empty.
 fn is_markdown_file(path: &Path) -> bool {
-    path.is_file()
-        && path
-            .extension()
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("md"))
+    path.is_file() && is_md_extension(path)
 }
 
 /// Record a file open into the global recents list. Non-markdown and
@@ -118,11 +114,7 @@ pub fn record_recent_file(path: String, app: tauri::AppHandle) -> Result<(), App
     if !is_markdown_file(&file) {
         return Ok(());
     }
-    let canonical = file
-        .canonicalize()
-        .unwrap_or(file)
-        .to_string_lossy()
-        .to_string();
+    let canonical = path_to_wire(&canonicalize_clean(&file).unwrap_or(file));
 
     let state = app.state::<AppState>();
     let _guard = state.recent_files_lock.lock();

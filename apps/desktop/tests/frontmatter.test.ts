@@ -120,6 +120,20 @@ describe("parseDocument", () => {
     expect(result.titleSource).toBe("none");
     expect(result.body).toBe("Body text.");
   });
+
+  test("parses Windows CRLF frontmatter and leading H1 titles", () => {
+    const withFm = parseDocument(
+      "---\r\ntitle: Windows Note\r\ntags: [win]\r\n---\r\n\r\n# Ignored\r\n",
+    );
+    expect(withFm.frontmatter).toBe("title: Windows Note\r\ntags: [win]");
+    expect(withFm.title).toBe("Windows Note");
+    expect(withFm.titleSource).toBe("frontmatter");
+    expect(withFm.body).toBe("\r\n# Ignored\r\n");
+
+    const withH1 = parseDocument("\r\n# Windows Heading\r\n\r\nBody text.\r\n");
+    expect(withH1.title).toBe("Windows Heading");
+    expect(withH1.titleSource).toBe("h1");
+  });
 });
 
 describe("serializeDocument", () => {

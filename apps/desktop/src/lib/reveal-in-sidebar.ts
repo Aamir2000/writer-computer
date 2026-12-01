@@ -1,5 +1,6 @@
 import { useSettingsStore } from "@/stores/settings-store";
 import { useWorkspaceStore } from "@/stores/workspace-store";
+import { ensureTrailingSlash, joinPath } from "@/lib/paths";
 
 interface RevealOptions {
   /** If the sidebar is currently hidden, flip the setting back on before
@@ -16,7 +17,7 @@ function nextFrame(): Promise<void> {
 }
 
 function ancestorsBetween(root: string, leaf: string): string[] {
-  const prefix = `${root}/`;
+  const prefix = ensureTrailingSlash(root);
   if (!leaf.startsWith(prefix)) return [];
   const relative = leaf.slice(prefix.length);
   const segments = relative.split("/");
@@ -24,7 +25,7 @@ function ancestorsBetween(root: string, leaf: string): string[] {
   const ancestors: string[] = [];
   let accum = root;
   for (const seg of segments) {
-    accum = `${accum}/${seg}`;
+    accum = joinPath(accum, seg);
     ancestors.push(accum);
   }
   return ancestors;
@@ -64,7 +65,7 @@ export async function revealPathInSidebar(path: string, opts: RevealOptions = {}
   const { root } = useWorkspaceStore.getState();
   if (!root) return;
   if (path === root) return;
-  if (!path.startsWith(`${root}/`)) return;
+  if (!path.startsWith(ensureTrailingSlash(root))) return;
 
   for (const ancestor of ancestorsBetween(root, path)) {
     const { expandedDirs, toggleDirectory } = useWorkspaceStore.getState();

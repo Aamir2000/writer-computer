@@ -7,7 +7,9 @@ import {
 } from "@/components/editor-area/editor-context-menu";
 
 function getFolderName(path: string): string {
-  const parts = path.replace(/\\/g, "/").split("/");
+  const normalized = path.replace(/\\/g, "/").replace(/\/+$/, "");
+  if (!normalized) return path;
+  const parts = normalized.split("/");
   return parts[parts.length - 1] || path;
 }
 

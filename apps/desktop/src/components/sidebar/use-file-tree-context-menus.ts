@@ -9,7 +9,7 @@ import {
 } from "@/hooks/editor-api";
 import * as tauri from "@/lib/tauri";
 import { getWorkspaceIdentity, isCurrentWorkspaceIdentity } from "@/hooks/workspace-api";
-import { getParentDir, getRelativePath } from "@/lib/paths";
+import { ensureTrailingSlash, getParentDir, getRelativePath } from "@/lib/paths";
 import { duplicateFile } from "./duplicate-file";
 import { showFileContextMenu } from "./file-context-menu";
 import { showFolderContextMenu } from "./folder-context-menu";
@@ -182,7 +182,7 @@ export function useFileTreeContextMenus({
           void (async () => {
             // Check if any open files inside this folder are dirty
             const openFiles = getOpenFiles();
-            const dirPrefix = `${entry.path}/`;
+            const dirPrefix = ensureTrailingSlash(entry.path);
             let dirtyCount = 0;
             for (const [path, file] of openFiles) {
               if (path.startsWith(dirPrefix) && file.isDirty) {

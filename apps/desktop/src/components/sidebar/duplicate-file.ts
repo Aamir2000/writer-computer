@@ -1,16 +1,9 @@
 import * as tauri from "@/lib/tauri";
 import { getOpenFile } from "@/hooks/editor-api";
 import { serializeDocument } from "@/lib/frontmatter";
-import { getFileStem } from "@/lib/paths";
+import { getFileStem, getParentDir, joinPath } from "@/lib/paths";
 
 const COPY_SUFFIX = " copy";
-
-function getParentPath(path: string): string {
-  const normalized = path.replace(/\\/g, "/");
-  const lastSlash = normalized.lastIndexOf("/");
-  if (lastSlash <= 0) return "/";
-  return normalized.slice(0, lastSlash);
-}
 
 function getExtension(path: string): string {
   const name = path.replace(/\\/g, "/").split("/").pop() ?? "";
@@ -24,18 +17,18 @@ function getExtension(path: string): string {
  * Stops at 1000 to avoid runaway loops if the parent directory is corrupted.
  */
 async function resolveDuplicatePath(sourcePath: string): Promise<string> {
-  const parent = getParentPath(sourcePath);
+  const parent = getParentDir(sourcePath);
   const ext = getExtension(sourcePath);
   const baseStem = getFileStem(sourcePath);
 
   // First attempt: `<stem> copy<ext>`
-  const firstCandidate = `${parent}/${baseStem}${COPY_SUFFIX}${ext}`;
+  const firstCandidate = joinPath(parent, `${baseStem}${COPY_SUFFIX}${ext}`);
   if (!(await tauri.fileExists(firstCandidate))) {
     return firstCandidate;
   }
 
   for (let n = 2; n < 1000; n += 1) {
-    const candidate = `${parent}/${baseStem}${COPY_SUFFIX} ${n}${ext}`;
+    const candidate = joinPath(parent, `${baseStem}${COPY_SUFFIX} ${n}${ext}`);
     if (!(await tauri.fileExists(candidate))) {
       return candidate;
     }

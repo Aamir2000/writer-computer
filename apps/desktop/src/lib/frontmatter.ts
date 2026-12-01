@@ -1,6 +1,6 @@
 import { parse } from "yaml";
 
-const FRONTMATTER_RE = /^---\n([\s\S]*?\n)?---(?:\n|$)/;
+const FRONTMATTER_RE = /^---\r?\n([\s\S]*?\r?\n)?---(?:\r?\n|$)/;
 
 export type TitleSource = "frontmatter" | "h1" | "none";
 
@@ -17,8 +17,8 @@ export interface ParsedDocument extends ParsedFile {
 export function parseFrontmatter(raw: string): ParsedFile {
   const match = raw.match(FRONTMATTER_RE);
   if (!match) return { frontmatter: null, body: raw };
-  // Group captures content including trailing \n; strip it. Undefined = empty frontmatter.
-  const fm = match[1] ? match[1].replace(/\n$/, "") : "";
+  // Group captures content including trailing newline; strip it. Undefined = empty frontmatter.
+  const fm = match[1] ? match[1].replace(/\r?\n$/, "") : "";
   return { frontmatter: fm, body: raw.slice(match[0].length) };
 }
 
@@ -112,9 +112,11 @@ function getFrontmatterTitle(frontmatter: string | null): string | null {
 }
 
 function getLeadingHeadingTitle(body: string): string | null {
-  const afterBlankLines = body.replace(/^(?:[ \t]*\n)*/, "");
+  const afterBlankLines = body.replace(/^(?:[ \t]*\r?\n)*/, "");
   const newlineIndex = afterBlankLines.indexOf("\n");
-  const firstLine = newlineIndex === -1 ? afterBlankLines : afterBlankLines.slice(0, newlineIndex);
+  const rawFirstLine =
+    newlineIndex === -1 ? afterBlankLines : afterBlankLines.slice(0, newlineIndex);
+  const firstLine = rawFirstLine.replace(/\r$/, "");
 
   const match = firstLine.match(/^#\s+(.*)$/);
   if (!match) return null;

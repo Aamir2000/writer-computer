@@ -4,6 +4,7 @@ import { useWorkspaceStore } from "@/stores/workspace-store";
 import { useSettingsStore } from "@/stores/settings-store";
 import * as editorApi from "./editor-api";
 import * as tauri from "@/lib/tauri";
+import { getParentDir } from "@/lib/paths";
 import { cancelSave, isSaveInFlight } from "@/lib/save";
 import { isWorkspaceEventCurrent, type WorkspaceIdentity } from "@/lib/workspace-events";
 import type { WriteResult } from "@/types/fs";
@@ -88,8 +89,8 @@ export function useFileWatcher() {
         invalidatePath(path);
       }
 
-      const parent = path.substring(0, path.lastIndexOf("/"));
-      if (parent) {
+      const parent = getParentDir(path);
+      if (parent && parent !== path) {
         if (expandedDirs.has(parent) || parent === root) {
           void refreshDirectory(parent);
         } else {
