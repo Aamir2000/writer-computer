@@ -1,0 +1,235 @@
+name: Release (macOS & Windows)
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (defaults to v<version> from tauri.conf.json)"
+        required: false
+        type: string
+      draft:
+        description: "Create the GitHub release as a draft"
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  build-macos:
+    name: Build macOS (Apple Silicon)
+    if: github.repository != 'joelbqz/writer-computer'
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Vite+ and Node.js
+        uses: voidzero-dev/setup-vp@v1
+        with:
+          cache: true
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "apps/desktop/src-tauri -> target"
+
+      - name: Install dependencies
+        run: vp install --frozen-lockfile
+
+      - name: Build macOS bundle (.dmg)
+        working-directory: apps/desktop
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          WRITER_POSTHOG_KEY: ${{ secrets.WRITER_POSTHOG_KEY }}
+          WRITER_POSTHOG_HOST: ${{ secrets.WRITER_POSTHOG_HOST }}
+        run: |
+          if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            echo "Building macOS bundle with signed updater artifacts..."
+            vp exec tauri build --bundles app,dmg
+          else
+            echo "TAURI_SIGNING_PRIVATE_KEY not set; building unsigned macOS .dmg..."
+            vp exec tauri build --bundles app,dmg --config src-tauri/tauri.unsigned.conf.json
+          fi
+
+      - name: Upload macOS release assets
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-macos
+          path: |
+            apps/desktop/src-tauri/target/release/bundle/dmg/*.dmg
+            apps/desktop/src-tauri/target/release/bundle/macos/*.app.tar.gz
+            apps/desktop/src-tauri/target/release/bundle/macos/*.app.tar.gz.sig
+          if-no-files-found: error
+
+  build-windows:
+    name: Build Windows (x64)
+    if: github.repository != 'joelbqz/writer-computer'
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Vite+ and Node.js
+        uses: voidzero-dev/setup-vp@v1
+        with:
+          cache: true
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "apps/desktop/src-tauri -> target"
+
+      - name: Install dependencies
+        run: vp install --frozen-lockfile
+
+      - name: Build Windows x64 installers (NSIS & MSI)
+        working-directory: apps/desktop
+        shell: pwsh
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          WRITER_POSTHOG_KEY: ${{ secrets.WRITER_POSTHOG_KEY }}
+          WRITER_POSTHOG_HOST: ${{ secrets.WRITER_POSTHOG_HOST }}
+        run: |
+          if ($env:TAURI_SIGNING_PRIVATE_KEY) {
+            Write-Host "Building signed Windows installers with updater artifacts..."
+            vp exec tauri build --bundles nsis,msi
+          } else {
+            Write-Host "TAURI_SIGNING_PRIVATE_KEY not set; building unsigned Windows installers..."
+            vp exec tauri build --bundles nsis,msi --config src-tauri/tauri.unsigned.conf.json
+          }
+
+      - name: Upload Windows release assets
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-windows
+          path: |
+            apps/desktop/src-tauri/target/release/bundle/nsis/*.exe
+            apps/desktop/src-tauri/target/release/bundle/nsis/*.sig
+            apps/desktop/src-tauri/target/release/bundle/msi/*.msi
+            apps/desktop/src-tauri/target/release/bundle/msi/*.sig
+          if-no-files-found: error
+
+  publish-release:
+    name: Publish GitHub Release
+    if: github.repository != 'joelbqz/writer-computer'
+    needs: [build-macos, build-windows]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download macOS assets
+        uses: actions/download-artifact@v4
+        with:
+          name: release-macos
+          path: release-assets/macos
+
+      - name: Download Windows assets
+        uses: actions/download-artifact@v4
+        with:
+          name: release-windows
+          path: release-assets/windows
+
+      - name: Resolve version, tag, and optional updater manifest
+        id: meta
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          REPO: ${{ github.repository }}
+        run: |
+          VERSION=$(node -p 'JSON.parse(require("fs").readFileSync("apps/desktop/src-tauri/tauri.conf.json", "utf8")).version')
+          if [ "${{ github.ref_type }}" = "tag" ]; then
+            TAG="${{ github.ref_name }}"
+          elif [ -n "$INPUT_TAG" ]; then
+            TAG="$INPUT_TAG"
+          else
+            TAG="v${VERSION}"
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+          mkdir -p release-upload
+          find release-assets/macos -type f \( -name '*.dmg' -o -name '*.app.tar.gz' -o -name '*.app.tar.gz.sig' \) -exec cp {} release-upload/ \;
+          find release-assets/windows -type f \( -name '*.exe' -o -name '*.msi' -o -name '*.sig' \) -exec cp {} release-upload/ \;
+
+          # Generate combined latest.json if signed updater artifacts were produced
+          MAC_TAR=$(find release-assets/macos -type f -name '*.app.tar.gz' | head -1 || true)
+          MAC_SIG=$(find release-assets/macos -type f -name '*.app.tar.gz.sig' | head -1 || true)
+          WIN_SIG=$(find release-assets/windows -type f -name '*.sig' | head -1 || true)
+
+          if [ -n "$MAC_TAR" ] && [ -n "$MAC_SIG" ]; then
+            node -e '
+              const fs = require("fs");
+              const path = require("path");
+              const manifest = {
+                version: process.argv[1],
+                notes: `Writer ${process.argv[2]}`,
+                pub_date: new Date().toISOString().replace(/\.\d{3}Z$/, "Z"),
+                platforms: {
+                  "darwin-aarch64": {
+                    signature: fs.readFileSync(process.argv[4], "utf8").trim(),
+                    url: `https://github.com/${process.argv[3]}/releases/download/${process.argv[2]}/${path.basename(process.argv[5])}`,
+                  },
+                },
+              };
+              fs.writeFileSync("release-upload/latest.json", `${JSON.stringify(manifest, null, 2)}\n`);
+            ' "$VERSION" "$TAG" "$REPO" "$MAC_SIG" "$MAC_TAR"
+          fi
+
+          if [ -n "$WIN_SIG" ]; then
+            MERGE_ARG=""
+            if [ -f release-upload/latest.json ]; then
+              MERGE_ARG="--merge release-upload/latest.json"
+            fi
+            node scripts/build-windows-updater-manifest.mjs \
+              --version "$VERSION" \
+              --tag "$TAG" \
+              --repo "$REPO" \
+              --bundle-dir release-assets/windows \
+              $MERGE_ARG \
+              --output release-upload/latest.json
+          fi
+
+          ls -la release-upload
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          DRAFT: ${{ inputs.draft }}
+        run: |
+          if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-upload/* --repo "${{ github.repository }}" --clobber
+          else
+            EXTRA_FLAGS=()
+            if [ "$DRAFT" = "true" ]; then
+              EXTRA_FLAGS+=(--draft)
+            fi
+            gh release create "$TAG" release-upload/* \
+              --repo "${{ github.repository }}" \
+              --target "${{ github.sha }}" \
+              --title "Writer $TAG" \
+              --generate-notes \
+              "${EXTRA_FLAGS[@]}"
+          fi

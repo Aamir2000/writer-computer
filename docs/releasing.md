@@ -88,6 +88,6 @@ Click **Publish release**. Until you do, the in-app updater won't see the new ve
 
 ## What this doc deliberately does not cover
 
-- Windows builds and releases — see [`docs/windows.md`](./windows.md) for the Windows x64 NSIS/MSI installer build, GitHub Actions workflow (`.github/workflows/windows-build.yml`), and multi-platform `latest.json` updater manifest merging.
+- Cross-platform GitHub Actions releases (macOS + Windows) and Windows installer builds — see [`docs/windows.md`](./windows.md) for `.github/workflows/release.yml`, `.github/workflows/windows-build.yml`, and multi-platform `latest.json` updater manifest merging.
 - Linux and x86_64 macOS releases. `scripts/distribute.sh` remains macOS-focused today.
 - Rolling back a published release. There is no documented rollback procedure; if you need one, escalate to the user.
