@@ -63,7 +63,12 @@ jobs:
           WRITER_POSTHOG_KEY: ${{ secrets.WRITER_POSTHOG_KEY }}
           WRITER_POSTHOG_HOST: ${{ secrets.WRITER_POSTHOG_HOST }}
         run: |
-          if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+          for var in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD; do
+            if [ -z "${!var:-}" ]; then
+              unset "$var"
+            fi
+          done
+          if [ -n "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
             echo "Building macOS universal bundle with signed updater artifacts..."
             vp exec tauri build --target universal-apple-darwin --bundles app,dmg
           else
